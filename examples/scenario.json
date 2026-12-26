@@ -1,0 +1,20 @@
+{
+  "grants": [
+    {
+      "name": "one.txt",
+      "expires": 10,
+      "now": 9
+    },
+    {
+      "name": "two.txt",
+      "expires": 10,
+      "now": 10
+    },
+    {
+      "name": "three.txt",
+      "expires": 10,
+      "now": 1,
+      "tamper": true
+    }
+  ]
+}
