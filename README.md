@@ -8,20 +8,32 @@ A signed grant separates authorization metadata from a file itself. This demonst
 
 The signature module issues and validates a timed grant with a keyed MAC. The scenario includes valid, expired and altered grants. The registry model independently tracks grant states and the effect of revoking active entries after review; it does not operate an actual file server.
 
+### Grant state evaluation
+
+The registry branch models grant validity and expiry, followed by simulated revocation of entries marked active; actual signature checking is part of the primary workflow.
+
 ```mermaid
 flowchart TD
-    A["Requested grant cases"]
-    B["Issue and verify signed grants"]
-    C["Model grant expiry and revocation"]
-    D["Grant status report"]
-    A --> B
-    A --> C
-    B --> D
-    C --> D
-    D --> E["CLI or local HTTP response"]
+    A["Synthetic grant records"] --> B["Read grant name and expiry"]
+    B --> C{"Duplicate grant name?"}
+    C -->|Yes| X["Reject duplicate"]
+    C -->|No| P["Create registry entry"]
+    P --> D{"Signature validation flag valid?"}
+    D -->|No| E["Invalid"]
+    D -->|Yes| F{"Grant already revoked?"}
+    F -->|Yes| G["Revoked"]
+    F -->|No| H{"Check time at or past expiry?"}
+    H -->|Yes| I["Expired"]
+    H -->|No| J["Active"]
+    E --> K["Record grant outcome"]
+    G --> K
+    I --> K
+    J --> K
+    K --> L{"More grants?"}
+    L -->|Yes| B
+    L -->|No| M["Revoke active entries after simulated review"]
+    M --> N["Grant lifecycle report"]
 ```
-
-The two branches use the same input. `grant_lifecycle.py` contributes its own findings to the report assembled by `grant_verification.py`, so the results can be inspected side by side.
 
 ## Getting started
 
