@@ -1,12 +1,51 @@
 # Signed File Access
 
-[![Tests](https://github.com/Ykpern/signed-file-sharing/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/signed-file-sharing/actions/workflows/tests.yml)
-
 A signed grant separates authorization metadata from a file itself. This demonstration shows signature checking, expiration and a separate lifecycle model using synthetic filenames.
 
-## How it works
+[![Tests](https://github.com/Ykpern/signed-file-sharing/actions/workflows/tests.yml/badge.svg)](https://github.com/Ykpern/signed-file-sharing/actions/workflows/tests.yml)
+
+## A grant at the expiry boundary
+
+The first synthetic grant is checked just before expiry, the second at expiry, and the third is altered. One is accepted and two rejected. The independent registry ends with no active grants after the review and revocation step.
+
+| Evidence in report | Observed value |
+| --- | --- |
+| Core accepted grant count (`accepted`) | `1` |
+| Core rejected grant count (`rejected`) | `2` |
+| Active grants remaining after simulated review revocation (`engineering_analysis.remaining_active`) | `0` |
+
+`grants` supplies names, expiry/check times and an optional tamper flag for defensive test cases.
+
+Input from [`examples/scenario.json`](examples/scenario.json):
+
+```json
+{
+  "grants": [
+    {
+      "name": "one.txt",
+      "expires": 10,
+      "now": 9
+    },
+    {
+      "name": "two.txt",
+      "expires": 10,
+      "now": 10
+    },
+    {
+      "name": "three.txt",
+      "expires": 10,
+      "now": 1,
+      "tamper": true
+    }
+  ]
+}
+```
+
+## Signature validity is only one condition
 
 The signature module issues and validates a timed grant with a keyed MAC. The scenario includes valid, expired and altered grants. The registry model independently tracks grant states and the effect of revoking active entries after review; it does not operate an actual file server.
+
+The message authentication code detects alterations, while time and revocation state answer whether a grant remains usable. The registry models lifecycle decisions; it does not serve files.
 
 ### Grant state evaluation
 
@@ -35,135 +74,40 @@ flowchart TD
     M --> N["Grant lifecycle report"]
 ```
 
-## Getting started
+### Source paths
 
-**Requirements:** Python 3.12 (CI version). The repository has no third-party package installation step.
+| Module | Responsibility | Code entry points |
+| --- | --- | --- |
+| [`grant_signature.py`](grant_signature.py) | Issue and verify signed grants | `issue`, `verify` |
+| [`grant_verification.py`](grant_verification.py) | Grant status report (scenario orchestration) | `base_run`, `run` |
+| [`grant_lifecycle.py`](grant_lifecycle.py) | Model grant expiry and revocation | `Grant`, `Registry`, `analyze` |
+
+## Boundaries of the checks
+
+No file upload/download transport, secure key custody or production access-control system is implemented.
+
+## Reproduce this review
+
+**Runtime:** Python 3.12; no external Python packages required.
 
 ```sh
 git clone https://github.com/Ykpern/signed-file-sharing.git
 cd signed-file-sharing
-```
-
-Run the complete example without starting a server:
-
-```sh
 python report_cli.py --input examples/scenario.json --output report.json
 ```
 
-For the interactive workbench, start the local service:
+The report prints to stdout; `--output` also saves JSON.
 
-```sh
-python server.py --port 8000
-```
+## Verification and regression cases
 
-Visit <http://127.0.0.1:8000>. The page loads a sample scenario, lets you edit its JSON, sends it to the local workflow and displays the returned report. Use the export feature to save a JSON result.
-
-## Input and sample results
-
-`grants` supplies names, expiry/check times and an optional tamper flag for defensive test cases.
-
-| Field | Shape in the fixture |
-| --- | --- |
-| `grants` | array (3 items; object) |
-
-The shipped input in `examples/scenario.json` is reproduced below.
-
-```json
-{
-  "grants": [
-    {
-      "name": "one.txt",
-      "expires": 10,
-      "now": 9
-    },
-    {
-      "name": "two.txt",
-      "expires": 10,
-      "now": 10
-    },
-    {
-      "name": "three.txt",
-      "expires": 10,
-      "now": 1,
-      "tamper": true
-    }
-  ]
-}
-```
-
-### What to look for in the report
-
-The values below come from an actual local run of the shipped fixture. Arrays and long objects are summarized where necessary; the full command output contains every field. Timings, random IDs or platform-dependent measurements can vary.
-
-| Result field | Meaning | Sample result |
-| --- | --- | --- |
-| `accepted` | Core accepted grant count | `1` |
-| `rejected` | Core rejected grant count | `2` |
-| `engineering_analysis.remaining_active` | Active grants remaining after simulated review revocation | `0` |
-
-The `engineering_analysis` section comes from `grant_lifecycle.py`. It uses the assumptions described in the implementation notes above.
-
-### Experiment
-
-Adjust the validation time near expiry and inspect the reported lifecycle state using only synthetic grants.
-
-## Repository map
-
-| File or directory | Responsibility |
-| --- | --- |
-| [`grant_signature.py`](grant_signature.py) | Issue and verify signed grants. |
-| [`grant_verification.py`](grant_verification.py) | Parse the current scenario and assemble the primary and independent reports. |
-| [`grant_lifecycle.py`](grant_lifecycle.py) | Model grant expiry and revocation. |
-| [`examples/scenario.json`](examples/scenario.json) | Reproducible input used by the report and tests. |
-| `report_cli.py` | Offline JSON entry point, validation and optional atomic report output. |
-| `server.py` | Loopback HTTP API and static workbench assets. |
-| `client.py` | Local HTTP client with JSON responses and structured errors. |
-| `batch_runner.py` / `examples/batch.json` | Bounded concurrent execution and its runnable input. |
-| `dashboard/` | HTML, CSS and JavaScript for the scenario editor and report view. |
-| `test_*` | Standalone core tests plus scenario, analysis and integration verification. |
-| `.github/workflows/tests.yml` | CI commands for the repository. |
-
-## Local API and batch execution
-
-The service listens on loopback; it is for development rather than public deployment. While the server is running, the Python client can execute the same scenario through HTTP:
-
-```sh
-python client.py --port 8000 --input examples/scenario.json --output report.json
-```
-
-| Method | Endpoint | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/info` | Project title and request-size metadata. |
-| `GET` | `/api/scenario` | Complete sample scenario. |
-| `POST` | `/api/run` | Accept one JSON scenario and return its report. |
-| `POST` | `/api/batch` | Accept `{ "items": [...], "workers": 2 }` and return ordered per-scenario results. |
-
-Example of an equivalent request in PowerShell (with the server running):
-
-```powershell
-curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
-```
-
-Run several scenarios locally without HTTP:
-
-```sh
-python batch_runner.py examples/batch.json --workers 2
-```
-
-Each batch entry includes a unique ID and a scenario object. The batch runner accepts up to sixteen scenarios and four workers, preserves input order, isolates invalid entries and includes a SHA-256 fingerprint of each successful input. No report is written unless an output path is explicitly requested.
-
-## Tests
-
-The scenario and `grant_lifecycle.py` tests check sample-specific behavior, the merged report and preservation of the input. Server and client tests make real loopback HTTP requests; the batch tests cover bounded execution, order and failure isolation.
-
-A regression check from [`test_grant_lifecycle.py`](test_grant_lifecycle.py) pins the following sample expectations (excerpt):
+[`test_grant_lifecycle.py`](test_grant_lifecycle.py) checks the sample invariants, including:
 
 ```python
 self.assertEqual(report['remaining_active'], 0)
 self.assertIn('invalid', [r['status'] for r in report['grants']])
 ```
 
-Run the same standalone test scripts configured in GitHub Actions:
+Commands in [GitHub Actions](.github/workflows/tests.yml):
 
 ```sh
 python test_grant_signature.py
@@ -174,6 +118,38 @@ python test_client.py
 python test_batch_runner.py
 ```
 
-## Scope and trade-offs
+## Change a validation case
 
-No file upload/download transport, secure key custody or production access-control system is implemented.
+Adjust the validation time near expiry and inspect the reported lifecycle state using only synthetic grants.
+
+<details>
+<summary>Inspect a scenario locally — optional local interfaces</summary>
+
+[`server.py`](server.py) and [`dashboard/`](dashboard/) provide the local editor:
+
+```sh
+python server.py --port 8000
+```
+
+Open <http://127.0.0.1:8000>; edit, run and export JSON.
+
+In another terminal, run the [client](client.py) or [batch runner](batch_runner.py):
+
+```sh
+python client.py --port 8000 --input examples/scenario.json --output report.json
+python batch_runner.py examples/batch.json --workers 2
+```
+
+- Read: `GET /api/info`, `GET /api/scenario`
+- Execute: `POST /api/run`, `POST /api/batch` (body: `{"items": [...], "workers": 2}`)
+- Batch: ID + scenario per entry; 16 items, 4 workers maximum. Ordered results, isolated failures, successful-input SHA-256 fingerprints.
+
+Raw HTTP request in PowerShell:
+
+```powershell
+curl.exe -s -H "Content-Type: application/json" --data-binary "@examples/scenario.json" http://127.0.0.1:8000/api/run
+```
+
+These interfaces bind to loopback for local experimentation.
+
+</details>
